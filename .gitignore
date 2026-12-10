@@ -138,3 +138,5 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]ceneDependencyCache*
 
 .DS_Store
+
+/.vscode/
