@@ -4,7 +4,8 @@ using UnityEngine;
 public class LimiteEscenario : MonoBehaviour
 {
     [SerializeField] ControladorPrimeraPersona controlador;
-    [SerializeField] Bounds limites = new Bounds(new Vector3(9f, 5f, 3f), new Vector3(30f, 20f, 20f));
+    // Incluye las cinco plantas, el nucleo de escaleras y el exterior inmediato del edificio.
+    [SerializeField] Bounds limites = new Bounds(new Vector3(0f, 8f, 0f), new Vector3(70f, 32f, 50f));
 
     Vector3 puntoInicio;
 
