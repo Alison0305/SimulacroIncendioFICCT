@@ -20,7 +20,15 @@ public class PersonaEvacuando : MonoBehaviour
 
     public void Evacuar()
     {
-        agente.SetDestination(puntoEncuentro.position);
+        AgenteAutonomo autonomo = GetComponent<AgenteAutonomo>();
+        if (autonomo != null)
+        {
+            autonomo.Evacuar();
+            return;
+        }
+
+        if (puntoEncuentro != null && agente.isOnNavMesh)
+            agente.SetDestination(puntoEncuentro.position);
     }
 
     void Update()
