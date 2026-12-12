@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.InputSystem;
 
 // Puerta reutilizable para exploracion, misiones y futuros agentes de navegacion.
@@ -7,6 +8,10 @@ public class PuertaInteractiva : MonoBehaviour
 {
     [SerializeField] float distanciaInteraccion = 2.2f;
     [SerializeField] float anguloApertura = 90f;
+    [SerializeField] float distanciaAperturaNpc = 1.6f;
+    [SerializeField] float esperaCierreAutomatico = 1.2f;
+    [SerializeField] bool abrirAlIniciar = true;
+    [SerializeField] bool mantenerAbiertaDuranteEmergencia = true;
 
     public bool EstaAbierta { get; private set; }
     public event Action<PuertaInteractiva, bool> CambioEstado;
@@ -15,6 +20,7 @@ public class PuertaInteractiva : MonoBehaviour
     BoxCollider[] bloqueadores;
     BoxCollider[] bloqueadoresDelVano;
     bool[] estadoOriginalDelVano;
+    float ultimoNpcCercano;
 
     void Awake()
     {
@@ -25,11 +31,21 @@ public class PuertaInteractiva : MonoBehaviour
 
     void Update()
     {
-        if (!PuedeInteractuar())
+        if (mantenerAbiertaDuranteEmergencia && GestorEmergencia.EmergenciaActiva)
+        {
+            Abrir();
             return;
+        }
 
-        if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+        ActualizarPuertaNpc();
+        if (PuedeInteractuar() && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
             CambiarEstado();
+    }
+
+    void Start()
+    {
+        if (abrirAlIniciar)
+            Abrir();
     }
 
     void OnGUI()
@@ -54,7 +70,7 @@ public class PuertaInteractiva : MonoBehaviour
 
     public void Cerrar()
     {
-        if (!EstaAbierta)
+        if (!EstaAbierta || VanoOcupado() || (mantenerAbiertaDuranteEmergencia && GestorEmergencia.EmergenciaActiva))
             return;
 
         EstaAbierta = false;
@@ -97,6 +113,41 @@ public class PuertaInteractiva : MonoBehaviour
 
         for (int index = 0; index < bloqueadoresDelVano.Length; index++)
             bloqueadoresDelVano[index].enabled = activos ? estadoOriginalDelVano[index] : false;
+    }
+
+    void ActualizarPuertaNpc()
+    {
+        bool npcCercano = false;
+        foreach (NavMeshAgent agente in FindObjectsByType<NavMeshAgent>(FindObjectsInactive.Exclude))
+        {
+            if (!agente.isOnNavMesh || Vector3.Distance(agente.transform.position, transform.position) > distanciaAperturaNpc)
+                continue;
+            npcCercano = true;
+            ultimoNpcCercano = Time.time;
+            if (!EstaAbierta)
+                Abrir();
+            break;
+        }
+
+        if (EstaAbierta && !abrirAlIniciar && !npcCercano && Time.time >= ultimoNpcCercano + esperaCierreAutomatico && !VanoOcupado())
+            Cerrar();
+    }
+
+    bool VanoOcupado()
+    {
+        foreach (NavMeshAgent agente in FindObjectsByType<NavMeshAgent>(FindObjectsInactive.Exclude))
+        {
+            if (Vector3.Distance(agente.transform.position, transform.position) <= distanciaAperturaNpc)
+                return true;
+        }
+
+        foreach (CharacterController jugador in FindObjectsByType<CharacterController>(FindObjectsInactive.Exclude))
+        {
+            if (Vector3.Distance(jugador.transform.position, transform.position) <= distanciaAperturaNpc)
+                return true;
+        }
+
+        return false;
     }
 
     void RecopilarBloqueadoresDelVano()
