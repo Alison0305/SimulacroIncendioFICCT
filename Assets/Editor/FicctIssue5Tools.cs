@@ -260,6 +260,195 @@ public static class FicctIssue5Tools
         EditorUtility.DisplayDialog("FICCT conexion exterior", "Conexion exterior existente restaurada. Ejecuta Validar y corregir evacuacion para confirmar las rutas de los 20 NPCs.", "Aceptar");
     }
 
+    [MenuItem("Tools/FICCT/Configurar rescates, misiones y extintor")]
+    static void ConfigureRescuesMissionsAndExtinguisher()
+    {
+        GameObject player = GameObject.Find("Jugador");
+        GameObject meetingPoint = GameObject.Find("PuntoEncuentroFicticio");
+        GameObject peopleRoot = GameObject.Find(PeopleRootName);
+        GameObject cameraObject = GameObject.Find("Main Camera");
+        if (player == null || meetingPoint == null || peopleRoot == null || cameraObject == null)
+        {
+            EditorUtility.DisplayDialog("FICCT", "Faltan Jugador, Main Camera, PersonajesFICCT o PuntoEncuentroFicticio.", "Aceptar");
+            return;
+        }
+
+        GameObject system = GameObject.Find("SistemaMisionesFICCT") ?? new GameObject("SistemaMisionesFICCT");
+        GetOrAdd<EstadoSimulacro>(system);
+        GetOrAdd<SeguidorJugador>(player);
+        ExtintorJugador extinguisher = GetOrAdd<ExtintorJugador>(player);
+
+        GameObject viewModel = FindOrCreateExtinguisherView(cameraObject.transform);
+        SerializedObject extinguisherData = new SerializedObject(extinguisher);
+        extinguisherData.FindProperty("camara").objectReferenceValue = cameraObject.transform;
+        extinguisherData.FindProperty("modeloVista").objectReferenceValue = viewModel;
+        extinguisherData.ApplyModifiedPropertiesWithoutUndo();
+
+        int configuredRescues = ConfigureRescuablePeople(peopleRoot, player.transform, meetingPoint.transform);
+        ConfigureAlarmButton(player.transform);
+        ConfigureWorldExtinguisher(player.transform);
+        ConfigureSmallFire();
+
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        EditorUtility.DisplayDialog("FICCT rescates", $"Configuracion completada. Personas rescatables: {configuredRescues}/3. Guarda la escena y prueba Play Mode.", "Aceptar");
+    }
+
+    [MenuItem("Tools/FICCT/Configurar indicadores de objetivos")]
+    static void ConfigureObjectiveIndicators()
+    {
+        GameObject meetingPoint = GameObject.Find("PuntoEncuentroFicticio");
+        GameObject alarm = GameObject.Find("BotonAlarmaFICCT");
+        GameObject extinguisher = GameObject.Find("ExtintorFICCT");
+        if (meetingPoint == null || alarm == null || extinguisher == null)
+        {
+            EditorUtility.DisplayDialog("FICCT", "Primero ejecuta Configurar rescates, misiones y extintor.", "Aceptar");
+            return;
+        }
+
+        ConfigureObjectiveMarker(meetingPoint, "PUNTO DE ENCUENTRO", 3.6f, false, null, null, null, Color.green);
+        CreateMeetingZone(meetingPoint.transform);
+
+        BotonAlarmaInteractivo alarmComponent = alarm.GetComponent<BotonAlarmaInteractivo>();
+        ExtintorInteractuable extinguisherComponent = extinguisher.GetComponent<ExtintorInteractuable>();
+        ConfigureObjectiveMarker(alarm, "ALARMA", 2.2f, true, null, alarmComponent, null, Color.yellow);
+        ConfigureObjectiveMarker(extinguisher, "EXTINTOR", 2.2f, true, null, null, extinguisherComponent, Color.yellow);
+
+        int rescues = 0;
+        foreach (PersonaRescatable person in UnityEngine.Object.FindObjectsByType<PersonaRescatable>(FindObjectsInactive.Exclude))
+        {
+            ConfigureObjectiveMarker(person.gameObject, "PERSONA EN RIESGO", 3.1f + rescues * 0.18f, true, person, null, null, Color.red);
+            rescues++;
+        }
+        CreateExitSigns();
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        EditorUtility.DisplayDialog("FICCT indicadores", $"Indicadores configurados. Personas marcadas: {rescues}/3.", "Aceptar");
+    }
+
+    [MenuItem("Tools/FICCT/Corregir ubicacion de objetivos")]
+    static void CorrectObjectiveLocations()
+    {
+        GameObject meetingPoint = GameObject.Find("PuntoEncuentroFicticio");
+        GameObject alarm = GameObject.Find("BotonAlarmaFICCT");
+        GameObject extinguisher = GameObject.Find("ExtintorFICCT");
+        if (meetingPoint == null || alarm == null || extinguisher == null)
+        {
+            EditorUtility.DisplayDialog("FICCT", "Faltan objetivos configurados. Ejecuta primero Configurar rescates, misiones y extintor.", "Aceptar");
+            return;
+        }
+
+        // Junto al extremo exterior del enlace UmbralSalida_00: suelo exterior continuo y sin ventana.
+        meetingPoint.transform.position = new Vector3(-19f, -0.25f, -1.5f);
+        Collider meetingZone = ConfigureMeetingZone(meetingPoint.transform);
+        foreach (PersonaRescatable person in UnityEngine.Object.FindObjectsByType<PersonaRescatable>(FindObjectsInactive.Exclude))
+        {
+            SerializedObject rescueData = new SerializedObject(person);
+            rescueData.FindProperty("puntoEncuentro").objectReferenceValue = meetingPoint.transform;
+            rescueData.FindProperty("zonaEncuentro").objectReferenceValue = meetingZone;
+            rescueData.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        alarm.transform.position = new Vector3(2f, 1.4f, -8f);
+        alarm.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+        extinguisher.SetActive(true);
+        extinguisher.transform.position = new Vector3(1.3f, 0.93f, -8f);
+        extinguisher.transform.rotation = Quaternion.identity;
+
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        EditorUtility.DisplayDialog("FICCT objetivos", "Punto de encuentro, zona de rescate, alarma y extintor reubicados. Ejecuta Configurar indicadores de objetivos y guarda la escena.", "Aceptar");
+    }
+
+    [MenuItem("Tools/FICCT/Configurar incendio, humo y supervivencia")]
+    static void ConfigureFireSmokeAndSurvival()
+    {
+        GameObject player = GameObject.Find("Jugador");
+        GameObject system = GameObject.Find("SistemaMisionesFICCT") ?? new GameObject("SistemaMisionesFICCT");
+        if (player == null)
+        {
+            EditorUtility.DisplayDialog("FICCT", "No se encontro Jugador.", "Aceptar");
+            return;
+        }
+
+        AudioClip sirenClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Alarma.wav");
+        AudioClip fireClip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Fuego.wav");
+        AudioSource siren = GetOrAdd<AudioSource>(system);
+        siren.clip = sirenClip;
+        siren.loop = true;
+        siren.playOnAwake = false;
+        siren.spatialBlend = 0f;
+        siren.volume = 0.55f;
+        GetOrAdd<SirenaEmergencia>(system);
+
+        Fuego[] fires = UnityEngine.Object.FindObjectsByType<Fuego>(FindObjectsInactive.Exclude);
+        Array.Sort(fires, (first, second) => string.CompareOrdinal(first.gameObject.name, second.gameObject.name));
+        for (int index = 0; index < fires.Length; index++)
+        {
+            SerializedObject fireData = new SerializedObject(fires[index]);
+            fireData.FindProperty("esPequeno").boolValue = index == 0;
+            fireData.FindProperty("obstaculoAsociado").objectReferenceValue = fires[index].GetComponent<Collider>();
+            AudioSource fireAudio = fires[index].GetComponent<AudioSource>();
+            if (fireAudio != null)
+                fireAudio.clip = fireClip;
+            Light fireLight = fires[index].GetComponentInChildren<Light>(true);
+            if (fireLight != null)
+                fireLight.shadows = LightShadows.None;
+            foreach (ParticleSystem particles in fires[index].GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ParticleSystem.MainModule main = particles.main;
+                main.maxParticles = 40;
+                ParticleSystem.EmissionModule emission = particles.emission;
+                emission.rateOverTime = 12f;
+            }
+            fireData.ApplyModifiedPropertiesWithoutUndo();
+            if (index == 0)
+                ConfigureObjectiveMarker(fires[index].gameObject, "FUEGO PEQUENO - EXTINGUIBLE", 2.4f, true, null, null, null, Color.cyan);
+        }
+
+        PropagacionIncendio propagation = GetOrAdd<PropagacionIncendio>(system);
+        SerializedObject propagationData = new SerializedObject(propagation);
+        SerializedProperty focus = propagationData.FindProperty("focos");
+        focus.arraySize = fires.Length;
+        for (int index = 0; index < fires.Length; index++)
+            focus.GetArrayElementAtIndex(index).objectReferenceValue = fires[index];
+        propagationData.ApplyModifiedPropertiesWithoutUndo();
+
+        HumoAmbiente smoke = UnityEngine.Object.FindAnyObjectByType<HumoAmbiente>();
+        if (smoke != null)
+        {
+            SerializedObject smokeData = new SerializedObject(smoke);
+            smokeData.FindProperty("jugador").objectReferenceValue = player.GetComponent<SaludJugador>();
+            smokeData.FindProperty("controlador").objectReferenceValue = player.GetComponent<ControladorPrimeraPersona>();
+            smokeData.FindProperty("densidadMaxima").floatValue = 0.025f;
+            smokeData.FindProperty("segundosHastaMaximo").floatValue = 75f;
+            smokeData.FindProperty("danoPorSegundoDePie").floatValue = 0.5f;
+            smokeData.FindProperty("danoPorSegundoAgachado").floatValue = 0.1f;
+            smokeData.FindProperty("retrasoDano").floatValue = 60f;
+            Transform safeZone = GameObject.Find("PuntoEncuentroFicticio")?.transform.Find("ZonaEncuentroFICCT");
+            smokeData.FindProperty("zonaExteriorSegura").objectReferenceValue = safeZone != null ? safeZone.GetComponent<Collider>() : null;
+            smokeData.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        SaludJugador health = player.GetComponent<SaludJugador>();
+        if (health != null)
+        {
+            SerializedObject healthData = new SerializedObject(health);
+            healthData.FindProperty("vidaMaxima").floatValue = 100f;
+            healthData.FindProperty("danoPorSegundo").floatValue = 5f;
+            healthData.FindProperty("segundosEnLlamas").floatValue = 0f;
+            healthData.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        foreach (PuertaInteractiva door in UnityEngine.Object.FindObjectsByType<PuertaInteractiva>(FindObjectsInactive.Exclude))
+        {
+            SerializedObject doorData = new SerializedObject(door);
+            doorData.FindProperty("abrirAlIniciar").boolValue = true;
+            doorData.FindProperty("mantenerAbiertaDuranteEmergencia").boolValue = true;
+            doorData.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+        EditorUtility.DisplayDialog("FICCT supervivencia", $"Sirena configurada y focos reutilizados: {fires.Length}. El primer foco es extinguible; los demas son grandes.", "Aceptar");
+    }
+
     [MenuItem("Tools/FICCT/Mejorar apariencia NPCs")]
     static void ImproveNpcAppearance()
     {
@@ -735,6 +924,231 @@ public static class FicctIssue5Tools
         if (material == null)
             throw new InvalidOperationException($"No se encontro el material: {path}");
         return material;
+    }
+
+    static int ConfigureRescuablePeople(GameObject peopleRoot, Transform player, Transform meetingPoint)
+    {
+        NavMeshAgent[] agents = peopleRoot.GetComponentsInChildren<NavMeshAgent>(true);
+        Array.Sort(agents, (first, second) => string.CompareOrdinal(first.gameObject.name, second.gameObject.name));
+        int configured = 0;
+        for (int index = 0; index < agents.Length && configured < 3; index++)
+        {
+            GameObject person = agents[index].gameObject;
+            CharacterController controller = GetOrAdd<CharacterController>(person);
+            controller.radius = 0.32f;
+            controller.height = 1.8f;
+            controller.center = new Vector3(0f, 0.9f, 0f);
+            controller.stepOffset = 0.25f;
+
+            NavMeshAgent agent = person.GetComponent<NavMeshAgent>();
+            if (agent != null)
+                agent.enabled = false;
+            AgenteAutonomo autonomous = person.GetComponent<AgenteAutonomo>();
+            if (autonomous != null)
+                autonomous.enabled = false;
+            PersonaEvacuando evacuation = person.GetComponent<PersonaEvacuando>();
+            if (evacuation != null)
+                evacuation.enabled = false;
+
+            PersonaRescatable rescue = GetOrAdd<PersonaRescatable>(person);
+            GameObject marker = FindOrCreateRescueMarker(person.transform);
+            SerializedObject rescueData = new SerializedObject(rescue);
+            rescueData.FindProperty("jugador").objectReferenceValue = player;
+            rescueData.FindProperty("puntoEncuentro").objectReferenceValue = meetingPoint;
+            rescueData.FindProperty("indicadorRescate").objectReferenceValue = marker;
+            rescueData.ApplyModifiedPropertiesWithoutUndo();
+            configured++;
+        }
+        return configured;
+    }
+
+    static void ConfigureAlarmButton(Transform player)
+    {
+        GameObject button = GameObject.Find("BotonAlarmaFICCT");
+        if (button == null)
+        {
+            button = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            button.name = "BotonAlarmaFICCT";
+            button.transform.position = player.position + player.right * 1.5f;
+            button.transform.localScale = new Vector3(0.45f, 1.1f, 0.3f);
+            button.GetComponent<MeshRenderer>().sharedMaterial = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_Rojo.mat");
+            GameObject cap = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            cap.name = "PulsadorAlarma";
+            cap.transform.SetParent(button.transform, false);
+            cap.transform.localPosition = new Vector3(0f, 0.45f, -0.18f);
+            cap.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            cap.transform.localScale = new Vector3(0.32f, 0.12f, 0.32f);
+            cap.GetComponent<MeshRenderer>().sharedMaterial = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_Emisivo.mat");
+            UnityEngine.Object.DestroyImmediate(cap.GetComponent<Collider>());
+        }
+        GetOrAdd<BotonAlarmaInteractivo>(button);
+    }
+
+    static void ConfigureWorldExtinguisher(Transform player)
+    {
+        GameObject extinguisher = GameObject.Find("ExtintorFICCT");
+        if (extinguisher == null)
+        {
+            extinguisher = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            extinguisher.name = "ExtintorFICCT";
+            extinguisher.transform.position = player.position - player.right * 1.5f + Vector3.up * 0.5f;
+            extinguisher.transform.localScale = new Vector3(0.28f, 0.6f, 0.28f);
+            extinguisher.GetComponent<MeshRenderer>().sharedMaterial = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_Rojo.mat");
+            GameObject handle = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            handle.name = "AsaExtintor";
+            handle.transform.SetParent(extinguisher.transform, false);
+            handle.transform.localPosition = new Vector3(0f, 0.65f, 0f);
+            handle.transform.localScale = new Vector3(0.45f, 0.08f, 0.12f);
+            handle.GetComponent<MeshRenderer>().sharedMaterial = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_GrisOscuro.mat");
+            UnityEngine.Object.DestroyImmediate(handle.GetComponent<Collider>());
+        }
+        ExtintorInteractuable pickup = GetOrAdd<ExtintorInteractuable>(extinguisher);
+        SerializedObject pickupData = new SerializedObject(pickup);
+        pickupData.FindProperty("jugador").objectReferenceValue = player;
+        pickupData.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static GameObject FindOrCreateExtinguisherView(Transform camera)
+    {
+        Transform current = camera.Find("ExtintorVista");
+        if (current != null)
+            return current.gameObject;
+
+        GameObject view = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        view.name = "ExtintorVista";
+        view.transform.SetParent(camera, false);
+        view.transform.localPosition = new Vector3(0.34f, -0.32f, 0.7f);
+        view.transform.localRotation = Quaternion.Euler(72f, 0f, -12f);
+        view.transform.localScale = new Vector3(0.12f, 0.35f, 0.12f);
+        view.GetComponent<MeshRenderer>().sharedMaterial = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_Rojo.mat");
+        UnityEngine.Object.DestroyImmediate(view.GetComponent<Collider>());
+        view.SetActive(false);
+        return view;
+    }
+
+    static GameObject FindOrCreateRescueMarker(Transform person)
+    {
+        Transform current = person.Find("IndicadorRescate");
+        if (current != null)
+            return current.gameObject;
+
+        GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        marker.name = "IndicadorRescate";
+        marker.transform.SetParent(person, false);
+        marker.transform.localPosition = new Vector3(0f, 2.35f, 0f);
+        marker.transform.localScale = Vector3.one * 0.22f;
+        marker.GetComponent<MeshRenderer>().sharedMaterial = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_Emisivo.mat");
+        UnityEngine.Object.DestroyImmediate(marker.GetComponent<Collider>());
+        return marker;
+    }
+
+    static void ConfigureSmallFire()
+    {
+        Fuego[] fires = UnityEngine.Object.FindObjectsByType<Fuego>(FindObjectsInactive.Exclude);
+        Array.Sort(fires, (first, second) => string.CompareOrdinal(first.gameObject.name, second.gameObject.name));
+        for (int index = 0; index < fires.Length; index++)
+        {
+            SerializedObject fireData = new SerializedObject(fires[index]);
+            fireData.FindProperty("esPequeno").boolValue = index == 0;
+            fireData.FindProperty("obstaculoAsociado").objectReferenceValue = fires[index].GetComponent<Collider>();
+            fireData.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+
+    static void ConfigureObjectiveMarker(GameObject target, string label, float height, bool hideWhenComplete,
+        PersonaRescatable rescue, BotonAlarmaInteractivo alarm, ExtintorInteractuable extinguisher, Color color)
+    {
+        Transform markerTransform = target.transform.Find("IndicadorObjetivo");
+        GameObject marker;
+        if (markerTransform == null)
+        {
+            marker = new GameObject("IndicadorObjetivo");
+            marker.transform.SetParent(target.transform, false);
+            TextMesh text = marker.AddComponent<TextMesh>();
+            text.anchor = TextAnchor.MiddleCenter;
+            text.alignment = TextAlignment.Center;
+            text.characterSize = 0.055f;
+            text.fontSize = 54;
+            text.color = color;
+        }
+        else
+        {
+            marker = markerTransform.gameObject;
+            marker.SetActive(true);
+            marker.GetComponent<TextMesh>().color = color;
+        }
+
+        IndicadorObjetivo indicator = GetOrAdd<IndicadorObjetivo>(marker);
+        SerializedObject data = new SerializedObject(indicator);
+        data.FindProperty("etiqueta").stringValue = label;
+        data.FindProperty("objetivo").objectReferenceValue = target.transform;
+        data.FindProperty("altura").floatValue = height;
+        data.FindProperty("ocultarAlCompletar").boolValue = hideWhenComplete;
+        data.FindProperty("rescate").objectReferenceValue = rescue;
+        data.FindProperty("alarma").objectReferenceValue = alarm;
+        data.FindProperty("extintor").objectReferenceValue = extinguisher;
+        data.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static void CreateMeetingZone(Transform meetingPoint)
+    {
+        Transform zone = meetingPoint.Find("ZonaEncuentroFICCT");
+        if (zone == null)
+        {
+            zone = new GameObject("ZonaEncuentroFICCT").transform;
+            zone.SetParent(meetingPoint, false);
+            Material green = LoadMaterial("Assets/Materiales/FICCT/Mat_FICCT_Vegetacion.mat");
+            Vector3[] positions = { new Vector3(0f, 0.05f, 2.1f), new Vector3(0f, 0.05f, -2.1f), new Vector3(2.1f, 0.05f, 0f), new Vector3(-2.1f, 0.05f, 0f) };
+            Vector3[] scales = { new Vector3(4.4f, 0.08f, 0.12f), new Vector3(4.4f, 0.08f, 0.12f), new Vector3(0.12f, 0.08f, 4.4f), new Vector3(0.12f, 0.08f, 4.4f) };
+            for (int index = 0; index < positions.Length; index++)
+            {
+                GameObject line = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                line.name = $"LimiteEncuentro_{index}";
+                line.transform.SetParent(zone, false);
+                line.transform.localPosition = positions[index];
+                line.transform.localScale = scales[index];
+                line.GetComponent<MeshRenderer>().sharedMaterial = green;
+                UnityEngine.Object.DestroyImmediate(line.GetComponent<Collider>());
+            }
+        }
+    }
+
+    static Collider ConfigureMeetingZone(Transform meetingPoint)
+    {
+        CreateMeetingZone(meetingPoint);
+        Transform zone = meetingPoint.Find("ZonaEncuentroFICCT");
+        BoxCollider collider = GetOrAdd<BoxCollider>(zone.gameObject);
+        collider.isTrigger = true;
+        collider.center = new Vector3(0f, 0.3f, 0f);
+        collider.size = new Vector3(5f, 1.2f, 5f);
+        return collider;
+    }
+
+    static void CreateExitSigns()
+    {
+        GameObject root = GameObject.Find("SenalesSalidaFICCT") ?? new GameObject("SenalesSalidaFICCT");
+        foreach (string thresholdName in new[] { "UmbralEntrada_00", "UmbralSalida_00" })
+        {
+            Transform threshold = GameObject.Find(thresholdName)?.transform;
+            if (threshold == null || root.transform.Find($"Salida_{thresholdName}") != null)
+                continue;
+            GameObject sign = new GameObject($"Salida_{thresholdName}");
+            sign.transform.SetParent(root.transform, false);
+            sign.transform.position = threshold.position + Vector3.up * 2.1f;
+            TextMesh text = sign.AddComponent<TextMesh>();
+            text.text = "SALIDA";
+            text.anchor = TextAnchor.MiddleCenter;
+            text.alignment = TextAlignment.Center;
+            text.characterSize = 0.06f;
+            text.fontSize = 60;
+            text.color = Color.green;
+        }
+    }
+
+    static T GetOrAdd<T>(GameObject target) where T : Component
+    {
+        T component = target.GetComponent<T>();
+        return component != null ? component : Undo.AddComponent<T>(target);
     }
 
     static void EnsureFolder(string parent, string child)

@@ -15,6 +15,8 @@ public class ControladorPrimeraPersona : MonoBehaviour
     [SerializeField] float velocidadCaminar = 3.2f;
     [SerializeField] float velocidadCorrer = 5.4f;
     [SerializeField] float gravedad = -20f;
+    [SerializeField] float alturaAgachado = 1.1f;
+    [SerializeField] float multiplicadorAgachado = 0.55f;
 
     [Header("Mirada")]
     [SerializeField] float sensibilidad = 0.12f;
@@ -23,10 +25,17 @@ public class ControladorPrimeraPersona : MonoBehaviour
     CharacterController controlador;
     float velocidadVertical;
     float giroVertical;
+    float alturaOriginal;
+    Vector3 centroOriginal;
+    Vector3 camaraOriginal;
+    public bool EstaAgachado { get; private set; }
 
     void Awake()
     {
         controlador = GetComponent<CharacterController>();
+        alturaOriginal = controlador.height;
+        centroOriginal = controlador.center;
+        camaraOriginal = camara.localPosition;
     }
 
     void OnEnable()
@@ -46,6 +55,7 @@ public class ControladorPrimeraPersona : MonoBehaviour
 
     void Update()
     {
+        ActualizarAgachado();
         Mirar();
         Mover();
     }
@@ -63,7 +73,7 @@ public class ControladorPrimeraPersona : MonoBehaviour
     void Mover()
     {
         Vector2 entrada = accionMover.action.ReadValue<Vector2>();
-        float velocidad = accionCorrer.action.IsPressed() ? velocidadCorrer : velocidadCaminar;
+        float velocidad = EstaAgachado ? velocidadCaminar * multiplicadorAgachado : (accionCorrer.action.IsPressed() ? velocidadCorrer : velocidadCaminar);
 
         // Convierte la tecla pulsada en una dirección según hacia dónde mira el jugador.
         Vector3 direccion = transform.right * entrada.x + transform.forward * entrada.y;
@@ -78,6 +88,28 @@ public class ControladorPrimeraPersona : MonoBehaviour
         movimiento.y = velocidadVertical;
 
         controlador.Move(movimiento * Time.deltaTime);
+    }
+
+    void ActualizarAgachado()
+    {
+        bool quiereAgacharse = Keyboard.current != null && (Keyboard.current.leftCtrlKey.isPressed || Keyboard.current.rightCtrlKey.isPressed);
+        if (!quiereAgacharse && EstaAgachado && PuedeLevantarse())
+            EstaAgachado = false;
+        else if (quiereAgacharse)
+            EstaAgachado = true;
+        controlador.height = EstaAgachado ? alturaAgachado : alturaOriginal;
+        controlador.center = EstaAgachado ? new Vector3(centroOriginal.x, alturaAgachado * 0.5f, centroOriginal.z) : centroOriginal;
+        camara.localPosition = EstaAgachado ? camaraOriginal + Vector3.down * 0.45f : camaraOriginal;
+    }
+
+    bool PuedeLevantarse()
+    {
+        float radio = controlador.radius * 0.9f;
+        // Solo prueba el espacio que se añade al levantarse; no incluye suelo ni la capsula propia.
+        Vector3 baseCapsula = transform.position + Vector3.up * (alturaAgachado - radio);
+        Vector3 techoCapsula = transform.position + Vector3.up * (alturaOriginal - radio);
+        int mascaraSinJugador = ~(1 << gameObject.layer);
+        return !Physics.CheckCapsule(baseCapsula, techoCapsula, radio, mascaraSinJugador, QueryTriggerInteraction.Ignore);
     }
 
     // CharacterController impide mover al jugador directamente: se apaga, se mueve y se enciende.

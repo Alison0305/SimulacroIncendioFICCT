@@ -37,6 +37,21 @@ public class SaludJugador : MonoBehaviour
     {
         tiempoEnLlamas = segundosEnLlamas;
     }
+
+    public void RecibirDanoHumo(float dano)
+    {
+        if (derrotado || dano <= 0f)
+            return;
+        vida -= dano;
+        barraVida.value = vida;
+        if (vida <= 0f)
+            Perder();
+    }
+
+    public void DejarDeArder()
+    {
+        tiempoEnLlamas = 0f;
+    }
  
     void Update()
     {

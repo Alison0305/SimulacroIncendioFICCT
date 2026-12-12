@@ -17,6 +17,7 @@ public class AgenteAutonomo : MonoBehaviour
     bool evacuando;
     Transform destinoEnCurso;
     float siguienteRecalculo;
+    float siguienteComprobacionRuta;
 
     void Awake()
     {
@@ -51,7 +52,10 @@ public class AgenteAutonomo : MonoBehaviour
             return;
 
         bool llegoAlDestino = !agente.pathPending && agente.remainingDistance <= agente.stoppingDistance + 0.15f;
-        if (destinoEnCurso != null && !llegoAlDestino && (!agente.hasPath || RutaActualBloqueada()) && Time.time >= siguienteRecalculo)
+        bool revisarRuta = Time.time >= siguienteComprobacionRuta;
+        if (revisarRuta)
+            siguienteComprobacionRuta = Time.time + 1f;
+        if (destinoEnCurso != null && !llegoAlDestino && (!agente.hasPath || (revisarRuta && RutaActualBloqueada())) && Time.time >= siguienteRecalculo)
         {
             siguienteRecalculo = Time.time + 0.35f;
             agente.ResetPath();
