@@ -5,7 +5,7 @@ public class LucesAlarma : MonoBehaviour
 {
     [SerializeField] Light[] luces;
     [SerializeField] Light sol;
-    [SerializeField] float intensidadMaxima = 4f;
+    [SerializeField] float intensidadMaxima = 0.2f;
     [SerializeField] float velocidad = 2f;
     [SerializeField] float intendidadSolEmergencia = 0.4f;
     [SerializeField] float intensidadCieloEmergencia = 0.3f;

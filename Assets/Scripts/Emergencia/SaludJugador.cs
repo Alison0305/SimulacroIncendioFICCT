@@ -23,6 +23,7 @@ public class SaludJugador : MonoBehaviour
     float vida;
     float tiempoEnLlamas;   // segundos que le quedan ardiendo
     bool derrotado;
+    public float VidaActual => vida;
  
     void Start()
     {
@@ -85,8 +86,8 @@ public class SaludJugador : MonoBehaviour
  
     void MostrarQuemadura(bool ardiendo)
     {
-        // Cuanta menos vida, más roja la pantalla. Mientras arde, además titila.
-        float alfa = (1f - vida / vidaMaxima) * 0.5f;
+        // El dano acumulado se comunica con la barra de vida; el rojo solo indica fuego activo.
+        float alfa = 0f;
         if (ardiendo)
         {
             alfa += 0.15f + Mathf.PingPong(Time.time * 2f, 0.15f);
@@ -113,10 +114,11 @@ public class SaludJugador : MonoBehaviour
         derrotado = true;
         vida = 0f;
         barraVida.value = 0f;
-        controlador.enabled = false;   // ya no se mueve, y su OnDisable libera el ratón
+        GestorResultadosSimulacro results = FindAnyObjectByType<GestorResultadosSimulacro>();
+        if (results != null) results.Derrota(); else controlador.enabled = false;
         llamasEnVista.Stop();
         sonidoQuemadura.Stop();
-        mensajeFinal.SetActive(true);
+        if (mensajeFinal != null && results == null) mensajeFinal.SetActive(true);
         Debug.Log("El jugador se quemó.");
     }
 }

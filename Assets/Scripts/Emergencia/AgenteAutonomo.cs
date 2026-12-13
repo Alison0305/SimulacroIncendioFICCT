@@ -18,14 +18,20 @@ public class AgenteAutonomo : MonoBehaviour
     Transform destinoEnCurso;
     float siguienteRecalculo;
     float siguienteComprobacionRuta;
+    bool evacuadoContabilizado;
+    NavMeshPath ruta;
+    readonly RaycastHit[] impactosRuta = new RaycastHit[16];
 
     void Awake()
     {
+        ruta = new NavMeshPath();
         agente = GetComponent<NavMeshAgent>();
         agente.radius = Mathf.Max(agente.radius, 0.35f);
         agente.height = Mathf.Max(agente.height, 1.8f);
         agente.baseOffset = 0f;
         agente.autoRepath = true;
+        // Reparte las comprobaciones de los agentes para evitar un pico simultaneo.
+        siguienteComprobacionRuta = Time.time + Mathf.Repeat(Mathf.Abs(GetInstanceID()) * 0.037f, 1f);
     }
 
     void OnEnable()
@@ -48,8 +54,19 @@ public class AgenteAutonomo : MonoBehaviour
 
     void Update()
     {
-        if (!agente.isOnNavMesh)
+        if (!AgenteListo())
+        {
+            if (evacuando)
+                siguienteRecalculo = Time.time + 0.75f;
             return;
+        }
+
+        if (evacuando && destinoEnCurso == null && Time.time >= siguienteRecalculo)
+        {
+            siguienteRecalculo = Time.time + 0.75f;
+            IntentarRutaEvacuacion();
+            return;
+        }
 
         bool llegoAlDestino = !agente.pathPending && agente.remainingDistance <= agente.stoppingDistance + 0.15f;
         bool revisarRuta = Time.time >= siguienteComprobacionRuta;
@@ -58,13 +75,21 @@ public class AgenteAutonomo : MonoBehaviour
         if (destinoEnCurso != null && !llegoAlDestino && (!agente.hasPath || (revisarRuta && RutaActualBloqueada())) && Time.time >= siguienteRecalculo)
         {
             siguienteRecalculo = Time.time + 0.35f;
-            agente.ResetPath();
+            if (AgenteListo()) agente.ResetPath();
             IntentarIr(destinoEnCurso);
             return;
         }
 
         if (evacuando || esperaOrientacion)
+        {
+            if (evacuando && !evacuadoContabilizado && llegoAlDestino)
+            {
+                evacuadoContabilizado = true;
+                EstadoSimulacro.Instancia?.RegistrarEvacuacionAutomatica();
+                if (AgenteListo()) agente.isStopped = true;
+            }
             return;
+        }
 
         if (!agente.hasPath || agente.remainingDistance <= agente.stoppingDistance + 0.15f)
             IrAlSiguienteDestino();
@@ -72,22 +97,33 @@ public class AgenteAutonomo : MonoBehaviour
 
     public void Evacuar()
     {
-        if (evacuando || !agente.isOnNavMesh)
-            return;
-
-        Transform destino = BuscarDestinoAlcanzable(destinosEvacuacion);
-        if (destino == null)
-            destino = puntoEncuentro != null && EsAlcanzable(puntoEncuentro) ? puntoEncuentro : null;
-        if (destino == null)
+        if (evacuando)
             return;
 
         evacuando = true;
-        IntentarIr(destino);
+        destinoEnCurso = null;
+        if (!AgenteListo())
+            return;
+        agente.isStopped = false;
+        siguienteRecalculo = Time.time;
+        agente.ResetPath();
+        IntentarRutaEvacuacion();
+    }
+
+    void IntentarRutaEvacuacion()
+    {
+        if (!AgenteListo())
+            return;
+        Transform destino = BuscarDestinoAlcanzable(destinosEvacuacion);
+        if (destino == null)
+            destino = puntoEncuentro != null && EsAlcanzable(puntoEncuentro) ? puntoEncuentro : null;
+        if (destino != null)
+            IntentarIr(destino);
     }
 
     void IrAlSiguienteDestino()
     {
-        if (destinos == null || destinos.Length == 0 || !agente.isOnNavMesh)
+        if (destinos == null || destinos.Length == 0 || !AgenteListo())
             return;
 
         Transform destino = BuscarDestinoAlcanzable(destinos);
@@ -112,16 +148,14 @@ public class AgenteAutonomo : MonoBehaviour
 
     bool EsAlcanzable(Transform destino)
     {
-        var ruta = new NavMeshPath();
-        return agente.CalculatePath(destino.position, ruta) && ruta.status == NavMeshPathStatus.PathComplete && RutaLibreDeObstaculos(ruta);
+        return AgenteListo() && agente.CalculatePath(destino.position, ruta) && ruta.status == NavMeshPathStatus.PathComplete && RutaLibreDeObstaculos(ruta);
     }
 
     bool IntentarIr(Transform destino)
     {
-        if (destino == null)
+        if (destino == null || !AgenteListo())
             return false;
 
-        var ruta = new NavMeshPath();
         if (!agente.CalculatePath(destino.position, ruta) || ruta.status != NavMeshPathStatus.PathComplete || !RutaLibreDeObstaculos(ruta))
             return false;
 
@@ -130,10 +164,14 @@ public class AgenteAutonomo : MonoBehaviour
         return true;
     }
 
+    bool AgenteListo()
+    {
+        return agente != null && agente.isActiveAndEnabled && agente.isOnNavMesh;
+    }
+
     bool RutaActualBloqueada()
     {
-        var ruta = new NavMeshPath();
-        return destinoEnCurso != null && agente.CalculatePath(destinoEnCurso.position, ruta) &&
+        return AgenteListo() && destinoEnCurso != null && agente.CalculatePath(destinoEnCurso.position, ruta) &&
                ruta.status == NavMeshPathStatus.PathComplete && !RutaLibreDeObstaculos(ruta);
     }
 
@@ -163,14 +201,20 @@ public class AgenteAutonomo : MonoBehaviour
         float radius = agente.radius * 0.9f;
         Vector3 bottom = start + Vector3.up * radius;
         Vector3 top = start + Vector3.up * (agente.height - radius);
-        foreach (RaycastHit hit in Physics.CapsuleCastAll(bottom, top, radius, direction / distance, distance, ~0, QueryTriggerInteraction.Ignore))
+        int count = Physics.CapsuleCastNonAlloc(bottom, top, radius, direction / distance, impactosRuta, distance, ~0, QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < count; index++)
         {
+            RaycastHit hit = impactosRuta[index];
             Collider obstacle = hit.collider;
             if (obstacle.transform.IsChildOf(transform) || obstacle.GetComponentInParent<NavMeshAgent>() != null ||
                 obstacle.GetComponentInParent<PuertaInteractiva>() != null)
                 continue;
-            return true;
+            string name = obstacle.gameObject.name;
+            if (obstacle.GetComponent<NavMeshObstacle>() != null || name.StartsWith("Muro") || name.StartsWith("Pared") ||
+                name.StartsWith("Tabique") || name.StartsWith("Ventana") || name.StartsWith("PanelVidrio"))
+                return true;
         }
-        return false;
+        // Un buffer lleno no permite demostrar que el segmento este libre.
+        return count == impactosRuta.Length;
     }
 }
