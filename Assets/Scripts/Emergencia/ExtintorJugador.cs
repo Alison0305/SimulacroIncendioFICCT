@@ -78,6 +78,21 @@ public class ExtintorJugador : MonoBehaviour
         ParticleSystem.ShapeModule shape = descarga.shape;
         shape.shapeType = ParticleSystemShapeType.Cone;
         shape.angle = 8f;
+        ConfigurarMaterialPolvoBlanco(particles.GetComponent<ParticleSystemRenderer>());
         descarga.Stop();
+    }
+
+    void ConfigurarMaterialPolvoBlanco(ParticleSystemRenderer renderer)
+    {
+        Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        if (shader == null)
+            shader = Shader.Find("Particles/Standard Unlit");
+        if (shader == null || renderer == null)
+            return;
+
+        Material material = new Material(shader) { name = "PolvoExtintorBlanco" };
+        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
+        if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
+        renderer.sharedMaterial = material;
     }
 }

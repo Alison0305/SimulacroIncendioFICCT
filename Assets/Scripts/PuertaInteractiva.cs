@@ -21,6 +21,7 @@ public class PuertaInteractiva : MonoBehaviour
     BoxCollider[] bloqueadoresDelVano;
     bool[] estadoOriginalDelVano;
     float ultimoNpcCercano;
+    float siguienteActualizacionNpc;
 
     void Awake()
     {
@@ -37,7 +38,11 @@ public class PuertaInteractiva : MonoBehaviour
             return;
         }
 
-        ActualizarPuertaNpc();
+        if (Time.time >= siguienteActualizacionNpc)
+        {
+            siguienteActualizacionNpc = Time.time + 0.25f;
+            ActualizarPuertaNpc();
+        }
         if (PuedeInteractuar() && Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
             CambiarEstado();
     }
